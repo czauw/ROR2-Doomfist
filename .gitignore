@@ -1,0 +1,12 @@
+/*.zip
+*.dll
+*.exe
+*.pdb
+*.dat
+*.png
+*.fbx
+*.wav
+*.ogg
+/build/*
+!/build/players/
+__pycache__/
