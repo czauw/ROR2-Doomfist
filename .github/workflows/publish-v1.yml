@@ -1,7 +1,9 @@
 name: Publish Doomfist v1.0
 on:
   push:
-    tags: ['v1.0']
+    branches: [release]
+    paths: ['.github/workflows/publish-v1.yml']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -11,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/v1.0
           persist-credentials: false
       - name: Verify package and DLL
         run: |
@@ -20,4 +23,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view v1.0 > /dev/null 2>&1; then exit 0; fi
           gh release create v1.0 Doomfist-release-v1.0.zip SHA256SUMS --verify-tag --title 'Doomfist v1.0 · 末日铁拳' --notes-file RELEASE-v1.0.md
