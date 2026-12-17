@@ -1,21 +1,53 @@
-# Doomfist 0.1.16 · DLL source review
+# Doomfist · 末日铁拳
 
-This snapshot contains the C# files used by the plugin and a build script. The game, plugin dependencies, icon, sounds, models, animation clips and E729.dat are excluded. This source tree can build and test the DLL without the asset archive. The plugin requires compatible assets to run. See src/Assets.cs for its runtime data reader. src/WaveVoice.cs uses Windows winmm.dll for skill audio.
+A community survivor mod for Risk of Rain 2 on Windows. This test build supports English and Simplified Chinese.
 
-## Verify the DLL
+**[Download Doomfist 0.1.16](./Doomfist-0.1.16.zip)** · [Dependencies](./manifest.json) · [SHA-256 checksums](./SHA256SUMS)
 
-Install Python 3, the .NET SDK and the dependencies listed in manifest.json locally. Set ROR2_MANAGED to the game's Risk of Rain 2_Data/Managed directory and BEPINEX to the profile's BepInEx directory containing core and plugins. DOTNET can select a specific dotnet executable. Set CSC to the path of the Roslyn csc.dll used for the reference build (SDK 8.0.202). Run from this directory.
+## 安装与操作
 
+1. 在 r2modman 的《雨中冒险 2》配置中安装 [manifest.json](./manifest.json) 列出的依赖。
+2. 下载上方的安装包，在 r2modman 设置中选择本地模组导入。手动安装时，将包内的 `plugins/Doomfist` 文件夹复制到 `BepInEx/plugins/`，保持 DLL 与 E729.dat 在同一目录。
+3. 只启用一个版本。联机时请所有玩家使用同一版本。
+
+| 按键 | 技能 | 操作 |
+| --- | --- | --- |
+| 左键 | 手炮 | 按住连射，停火后自动装弹 |
+| 右键 | 火箭重拳 | 按住蓄力，松开出拳 |
+| Shift | 裂地重拳 | 空中可减速或侧移，落地时朝镜头前方释放冲击波 |
+| R | 毁天灭地 | 移动选点，按住右键拔高视角，左键或再次按 R 确认 |
+
+技能音效使用 Windows 默认输出设备，受游戏主音量和音效音量控制。可在 `BepInEx/config/local.e729.doomfist.cfg` 的 `[Audio]` 中调节 `Volume`，默认值为 0.65。
+
+## Installation and controls
+
+Install the dependencies in [manifest.json](./manifest.json) in your Risk of Rain 2 profile. Import the linked ZIP as a local mod in r2modman, or copy its `plugins/Doomfist` folder into `BepInEx/plugins/`. Keep Doomfist.dll and E729.dat together. Enable one version and use the same build on all clients.
+
+Hold primary to fire Hand Cannon. Hold secondary to charge Rocket Punch and release to dash. Use Shift for Seismic Slam. Press R for Meteor Strike, move to aim, hold secondary to raise the view and confirm with primary or R.
+
+## Verify the build / 验证构建
+
+The `v0.1.16` tag records the source used for the DLL. The `release` branch also includes the installable ZIP. To verify the DLL, install Python 3 and the .NET SDK, then set these environment variables.
+
+| Variable | Path |
+| --- | --- |
+| `ROR2_MANAGED` | Game's `Risk of Rain 2_Data/Managed` folder |
+| `BEPINEX` | Profile's `BepInEx` folder containing `core` and `plugins` |
+| `DOTNET` | Optional path to the dotnet executable |
+| `CSC` | Roslyn csc.dll used for the reference build, from SDK 8.0.202 |
+
+从仓库根目录运行以下命令。第一条命令编译插件、执行数值测试并核对 DLL 哈希。其余命令在带有 sha256sum 和 unzip 的终端中验证下载包和包内 DLL。编译器及依赖版本可能影响结果。编译 DLL 无需原始素材，进入游戏需安装配套数据包。
+
+```sh
+python3 tools/build.py test
+sha256sum -c SHA256SUMS
+unzip -p Doomfist-0.1.16.zip plugins/Doomfist/Doomfist.dll | sha256sum
 ```
-python tools/build.py test
-```
 
-The script compiles build/Doomfist.dll, runs the numerical tests and compares the file with SHA256SUMS. Compare that digest independently with the DLL inside the mod archive. Different compiler or dependency versions may change the result. Matching bytes establish the relationship between this source build and that DLL. They do not establish the safety of the code or the origin of assets.
+Compare the last hash with the first line of SHA256SUMS. Compiler and game assembly versions can affect the result. A matching digest verifies the binary corresponds to the build. Review the code independently for safety.
 
-## Source scope
+## Scope / 公开范围
 
-The five C# files in build/players are adapted effect players from the project handoff. They are compiled along with src. They contain the rendering logic. Review their redistribution terms before publication. No open-source license has been selected for this local review copy.
+The public tree includes plugin code, five adapted effect players under `build/players`, numerical tests, the DLL build script and a packaged runtime. The asset project and editable models and animations are excluded. No open-source license has been selected for this snapshot. Third-party assets remain the property of their respective owners.
 
-## 中文说明
-
-将 ROR2_MANAGED 指向游戏的 Managed 目录，将 BEPINEX 指向模组配置下的 BepInEx 目录。依赖版本见 manifest.json。运行上面的命令可以在没有素材的情况下重编译、执行数值测试并校验 DLL。运行角色仍需要配套素材。请核对 build/players 中五个特效脚本的再发布权限及项目许可证。此文件夹用于本地审阅。
+本仓库公开插件源码、特效播放代码、数值测试、DLL 构建脚本和安装包。模型与动作仅以运行时数据提供。项目尚未指定开源许可证，第三方素材的权利归各自权利人所有。

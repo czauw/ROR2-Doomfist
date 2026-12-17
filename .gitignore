@@ -10,3 +10,12 @@
 /build/*
 !/build/players/
 __pycache__/
+
+!/Doomfist-0.1.16.zip
+*.blend
+*.anim
+*.prefab
+*.bytes
+*.unitypackage
+*_Dev.zip
+/assets/
