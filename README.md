@@ -1,8 +1,10 @@
 # Doomfist · 末日铁拳
 
-A community survivor mod for Risk of Rain 2 on Windows. This test build supports English and Simplified Chinese.
+**模组作者 / Mod author** · [czauw](https://github.com/czauw)
 
-**[Download Doomfist 0.1.16](./Doomfist-0.1.16.zip)** · [Dependencies](./manifest.json) · [SHA-256 checksums](./SHA256SUMS)
+A community survivor mod for Risk of Rain 2 on Windows. This release supports English and Simplified Chinese.
+
+**[Download Doomfist v1.0](https://github.com/czauw/ROR2-Doomfist/releases/download/v1.0/Doomfist-release-v1.0.zip)** · [Dependencies](./manifest.json) · [SHA-256 checksums](./SHA256SUMS)
 
 ## 安装与操作
 
@@ -27,7 +29,7 @@ Hold primary to fire Hand Cannon. Hold secondary to charge Rocket Punch and rele
 
 ## Verify the build / 验证构建
 
-The `v0.1.16` tag records the source used for the DLL. The `release` branch also includes the installable ZIP. To verify the DLL, install Python 3 and the .NET SDK, then set these environment variables.
+The `v1.0` tag records the source used for the DLL. The `release` branch also includes the installable ZIP. To verify the DLL, install Python 3 and the .NET SDK, then set these environment variables.
 
 | Variable | Path |
 | --- | --- |
@@ -41,13 +43,15 @@ The `v0.1.16` tag records the source used for the DLL. The `release` branch also
 ```sh
 python3 tools/build.py test
 sha256sum -c SHA256SUMS
-unzip -p Doomfist-0.1.16.zip plugins/Doomfist/Doomfist.dll | sha256sum
+unzip -p Doomfist-release-v1.0.zip plugins/Doomfist/Doomfist.dll | sha256sum
 ```
 
 Compare the last hash with the first line of SHA256SUMS. Compiler and game assembly versions can affect the result. A matching digest verifies the binary corresponds to the build. Review the code independently for safety.
 
-## Scope / 公开范围
+## License / 许可
 
-The public tree includes plugin code, five adapted effect players under `build/players`, numerical tests, the DLL build script and a packaged runtime. The asset project and editable models and animations are excluded. No open-source license has been selected for this snapshot. Third-party assets remain the property of their respective owners.
+Original plugin code, build scripts and numerical tests are available under [MPL-2.0](./LICENSE). See [asset terms](./ASSETS_LICENSE.md) and [third-party notices](./THIRD_PARTY_NOTICES.md).
 
-本仓库公开插件源码、特效播放代码、数值测试、DLL 构建脚本和安装包。模型与动作仅以运行时数据提供。项目尚未指定开源许可证，第三方素材的权利归各自权利人所有。
+原创插件代码、构建脚本和数值测试采用 MPL-2.0。素材与第三方代码的适用范围见上述声明。
+
+[Source code / 对应源码](https://github.com/czauw/ROR2-Doomfist/tree/v1.0)

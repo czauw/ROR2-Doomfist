@@ -11,7 +11,7 @@ using UnityEngine.AddressableAssets;
 
 namespace Doomfist
 {
-    [BepInPlugin(Guid, "Doomfist", "0.1.16")]
+    [BepInPlugin(Guid, "Doomfist", "1.0.0")]
     [BepInDependency(PrefabAPI.PluginGUID)]
     [BepInDependency(LanguageAPI.PluginGUID)]
     [BepInDependency("com.bepis.r2api.content_management")]
@@ -50,17 +50,17 @@ namespace Doomfist
             Text("NAME","末日铁拳");
             Text("FULL","满蓄力");
             Text("TITLE","雷霆重拳");
-            Text("BIO","冲入敌群，将敌人击向墙壁。用裂地重拳调整位置，在空中蓄力可保持视野，释放时水平出拳。毁天灭地可脱险、恢复生命并强化下一拳。");
+            Text("BIO","末日铁拳是一名来去自如的近战斗士，能冲进敌阵，一拳将数名敌人砸向墙壁。<style=cSub>\n\n< ! > 敌人越密集，最佳防守提供的屏障就越厚。瞄准人群中央！\n\n< ! > 火箭重拳把敌人打得太远了？试着绕到侧面，让他们背靠墙壁。\n\n< ! > 在火箭重拳冲刺途中使出裂地重拳，借着冲势跃过峡谷。\n\n< ! > 被包围时，用毁天灭地脱身。等敌人聚到一起，再从天而降！</style>");
             Text("OUT","他离开了，准备迎接下一次冲突。");
             Text("LOST","只剩碎石间逐渐消散的电弧。");
             Text("PASSIVE","最佳防守");
-            Text("PASSIVE_DESC","重拳、裂地和毁天灭地每击中一名敌人获得最大生命值 <style=cIsHealing>5%</style> 的屏障，每次最多 40%。");
+            Text("PASSIVE_DESC","除手炮外，技能每命中一名敌人，获得相当于最大生命值 <style=cIsHealing>5%</style> 的临时屏障。");
             var locator = body.GetComponent<SkillLocator>();
             foreach(var slot in body.GetComponents<GenericSkill>()) DestroyImmediate(slot);
-            locator.primary = Skill<Cannon>(body,"Primary","手炮","发射 11 颗各造成 <style=cIsDamage>60%</style> 伤害的弹丸。四发弹药。停火 0.5 秒后开始装填，每 0.5 秒恢复一发。开火会重置装填进度。",.5f,4);
-            locator.secondary = Skill<Charge>(body,"Secondary","火箭重拳","按住蓄力，松开水平冲刺。冲刺中按跳跃提前收拳起跳，接裂地重拳可超级跳。先击退并眩晕敌人，0.15 秒后造成 <style=cIsDamage>600–1600%</style> 伤害。撞墙追加 200–600% 伤害，并立即结算尚未生效的拳伤。强化时伤害提高 50%。",4,1);
-            locator.utility = Skill<Leap>(body,"Utility","裂地重拳","向上跃起，空中可反向减速或左右转向。落地向前释放 28.6 米冲击波，先击飞、定身敌人，0.1 秒后造成 <style=cIsDamage>600–1800%</style> 伤害。滞空 2 秒达到满伤害。",6,1);
-            locator.special = Skill<Meteor>(body,"Special","毁天灭地","净化并升空，4 秒内移动选点，自由转动视角，每次按住右键最多向上选取 50 米内的落点，左键或再次按 R 锁定，预警 0.5 秒后用 0.2 秒砸地。中心 <style=cIsDamage>4000%</style>、外围 1600% 伤害，减速 3 秒并强化下一拳。",20,1);
+            locator.primary = Skill<Cannon>(body,"Primary","手炮","从指关节射出一簇霰弹，造成 <style=cIsDamage>11 × 60%</style> 伤害。停火后自动装填。",.5f,4);
+            locator.secondary = Skill<Charge>(body,"Secondary","火箭重拳","按住蓄力，松开后向前冲拳，造成 <style=cIsDamage>600%–1600%</style> 伤害并击退敌人。敌人撞墙时额外受到 <style=cIsDamage>200%–600%</style> 伤害。",4,1);
+            locator.utility = Skill<Leap>(body,"Utility","裂地重拳","跃起并猛击地面，向前释放冲击波，击飞敌人并造成 <style=cIsDamage>600%–1800%</style> 伤害。滞空越久，伤害越高。",6,1);
+            locator.special = Skill<Meteor>(body,"Special","毁天灭地","跃上高空，选定落点后砸向地面。对周围敌人造成 <style=cIsDamage>1600%</style> 伤害，中心伤害提升至 <style=cIsDamage>4000%</style>。强化下一次<style=cIsUtility>火箭重拳</style>。",20,1);
             locator.passiveSkill = new SkillLocator.PassiveSkill {enabled=true,skillNameToken="E729_PASSIVE",
                 skillDescriptionToken="E729_PASSIVE_DESC",icon=Assets.Icons["Passive"]};
             foreach(var state in new[]{typeof(Dash),typeof(Impact),typeof(Land),typeof(Fall)})

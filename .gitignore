@@ -11,7 +11,7 @@
 !/build/players/
 __pycache__/
 
-!/Doomfist-0.1.16.zip
+!/Doomfist-release-v1.0.zip
 *.blend
 *.anim
 *.prefab

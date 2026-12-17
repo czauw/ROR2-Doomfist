@@ -1,0 +1,23 @@
+name: Publish Doomfist v1.0
+on:
+  push:
+    tags: ['v1.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'czauw/ROR2-Doomfist'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify package and DLL
+        run: |
+          unzip -p Doomfist-release-v1.0.zip plugins/Doomfist/Doomfist.dll > build/Doomfist.dll
+          sha256sum -c SHA256SUMS
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0 Doomfist-release-v1.0.zip SHA256SUMS --verify-tag --title 'Doomfist v1.0 · 末日铁拳' --notes-file RELEASE-v1.0.md

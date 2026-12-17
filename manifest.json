@@ -1,8 +1,8 @@
 {
   "name": "Doomfist",
-  "version_number": "0.1.16",
-  "website_url": "",
-  "description": "Play as Doomfist with Hand Cannon, Rocket Punch, Seismic Slam and Meteor Strike. English and Simplified Chinese.",
+  "version_number": "1.0.0",
+  "website_url": "https://github.com/czauw/ROR2-Doomfist",
+  "description": "Play as Doomfist with Hand Cannon, Rocket Punch, Seismic Slam and Meteor Strike. English and Simplified Chinese. By czauw.",
   "dependencies": [
     "bbepis-BepInExPack-5.4.2122",
     "RiskofThunder-RoR2BepInExPack-1.50.1",

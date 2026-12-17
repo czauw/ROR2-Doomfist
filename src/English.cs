@@ -8,19 +8,19 @@ namespace Doomfist
         {
             ["NAME"]="Doomfist",
             ["TITLE"]="Thunder Gauntlet",
-            ["BIO"]="Drive groups of enemies into walls. Use Seismic Slam to reposition and charge Rocket Punch in midair. You can look anywhere during the dash. Meteor Strike lets you escape danger, recover health and empower your next punch.",
+            ["BIO"]="Doomfist is a highly mobile brawler who dives into crowds and sends entire groups of enemies crashing into walls.<style=cSub>\n\n< ! > The more enemies you hit, the more barrier you gain from The Best Defense. Aim for the middle of the pack!\n\n< ! > Knocking enemies out of reach with Rocket Punch? Circle around until their backs are against a wall.\n\n< ! > Use Seismic Slam mid-dash to carry the momentum of Rocket Punch across wide gaps.\n\n< ! > When surrounded, use Meteor Strike to escape. Let your enemies bunch up, then come crashing down!</style>",
             ["OUT"]="And so he left, ready for the next conflict.",
             ["LOST"]="And so he vanished, leaving sparks among the rubble.",
             ["PASSIVE"]="The Best Defense",
-            ["PASSIVE_DESC"]="Rocket Punch, Seismic Slam and Meteor Strike grant a barrier for <style=cIsHealing>5% of maximum health</style> per enemy hit, up to 40% per cast.",
+            ["PASSIVE_DESC"]="Skills other than Hand Cannon grant a temporary barrier for <style=cIsHealing>5% of your maximum health</style> per enemy hit.",
             ["Primary"]="Hand Cannon",
-            ["Primary_DESC"]="Fire 11 pellets for <style=cIsDamage>60% damage each</style>. Holds four rounds. Reloading begins 0.5 seconds after firing and restores one round every 0.5 seconds. Firing resets progress.",
+            ["Primary_DESC"]="Fire a burst of pellets from your knuckles for <style=cIsDamage>11 × 60% damage</style>. Reloads automatically when you stop firing.",
             ["Secondary"]="Rocket Punch",
-            ["Secondary_DESC"]="Hold to charge. Jump during the dash to cancel or use Seismic Slam to super jump. Release to dash horizontally, knocking back and stunning enemies. Deal <style=cIsDamage>600–1600% damage</style> after 0.15 s. A wall impact deals another 200–600% and immediately applies any pending punch damage. Empowerment increases damage by 50%.",
+            ["Secondary_DESC"]="Hold to charge. Release to dash forward and knock enemies back for <style=cIsDamage>600%–1600% damage</style>. Enemies that hit a wall take an additional <style=cIsDamage>200%–600% damage</style>.",
             ["Utility"]="Seismic Slam",
-            ["Utility_DESC"]="Leap upward. Brake or steer sideways in midair. On landing, send a shockwave 28.6 m forward, launching and rooting enemies. Each target takes <style=cIsDamage>600–1800% damage</style> 0.1 seconds later. Damage peaks after 2 seconds in the air.",
+            ["Utility_DESC"]="Leap up and slam the ground, sending a shockwave forward that launches enemies for <style=cIsDamage>600%–1800% damage</style>. Damage increases with time spent airborne.",
             ["Special"]="Meteor Strike",
-            ["Special_DESC"]="Cleanse yourself and ascend. Move and look around for up to 4 seconds. Hold secondary to target ledges up to 50 m higher per press. Confirm with primary or special. After a 0.5 second warning, descend in 0.2 seconds. Deal <style=cIsDamage>4000% damage</style> within 8 m or 1600% out to 25 m. Slow enemies for 3 seconds and empower your next punch.",
+            ["Special_DESC"]="Soar into the sky and crash down at a target location for <style=cIsDamage>1600% damage</style>, increased to <style=cIsDamage>4000%</style> at the center. Empower your next <style=cIsUtility>Rocket Punch</style>.",
             ["FULL"]="FULL"
         };
     }
