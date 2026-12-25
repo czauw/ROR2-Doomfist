@@ -7,7 +7,7 @@ namespace Doomfist
 {
     // One dynamic mesh per effect. Ground samples stay in the same local
     // coordinate frame as the radial strike or the forward damage lanes.
-    internal sealed class StrikeArt
+    internal sealed partial class StrikeArt
     {
         internal readonly List<Vector3> vertices=new List<Vector3>(6000);
         internal readonly List<Color> colors=new List<Color>(6000);
@@ -68,26 +68,32 @@ namespace Doomfist
         {
             if(color.a<=0 || radius<.05f) return;
             bool prev=false;
-            int count=ground==null?(int)Rules.WaveDegrees:Max(8,CeilToInt(radius*length*1.45f));
+            int count=ground==null?Max(8,CeilToInt(length*Rad2Deg)):Max(8,CeilToInt(radius*length*1.45f));
             for(int i=0;i<=count;i++)
             {
                 float u=(float)i/count,a=start+length*u;
                 float strength=taper?Sin(PI*u):1;
                 float r=ground==null?Min(radius,limit(a*Rad2Deg)):radius;
                 float noise=.56f+.26f*Sin(13*a+radius)+.18f*Sin(31*a-radius);
+                if(radial) noise=.52f+.2f*Sin(7*a+radius*.12f)+.18f*Sin(19*a)+.12f*Sin(47*a-radius*.2f);
                 r-=noise*wobble;
                 float w=Min(r,width*strength);
                 if(r<.06f || !Surface(a,r-w,out var inner) || !Surface(a,r,out var outer) ||
-                    Abs(inner.y-outer.y)>1.6f) { prev=false;continue; }
+                    (ground==null?!Rules.WaveStep(inner.y-outer.y):Abs(inner.y-outer.y)>1.6f)) { prev=false;continue; }
                 inner.y+=.04f;
                 outer.y+=.04f+lift*noise*strength;
                 var c=Tint(color,color.a*strength);
                 int n=vertices.Count;
                 Vertex(inner,c,-1);Vertex(outer,c,1);
-                if(prev && (vertices[n-2]-inner).sqrMagnitude<2.56f &&
-                   (vertices[n-1]-outer).sqrMagnitude<2.56f) Join(n);
+                if(prev && Connect(vertices[n-2],inner) && Connect(vertices[n-1],outer)) Join(n);
                 prev=true;
             }
+        }
+        bool Connect(Vector3 a,Vector3 b)
+        {
+            var d=a-b;
+            if(ground!=null) return d.sqrMagnitude<2.56f;
+            return Rules.WaveStep(d.y) && d.x*d.x+d.z*d.z<2.56f;
         }
         void Marker(float contraction,float opacity,bool aim,float phase)
         {
@@ -135,13 +141,13 @@ namespace Doomfist
                 int k=seed*37+j;
                 float next=Min(reach,r+.55f+.84f*Noise(k));
                 float a=angle+(Noise(k+17)-.5f)*Min(.16f,1.45f/next);
-                if(slam && Abs(a)>Rules.WaveDegrees*.5f*Deg2Rad) break;
-                if(!Surface(a,next,out var q) || Abs(p.y-q.y)>1.4f) break;
+                if(slam && !radial && Abs(a)>Rules.WaveDegrees*.5f*Deg2Rad) break;
+                if(!Surface(a,next,out var q) || (slam?!Rules.WaveStep(p.y-q.y):Abs(p.y-q.y)>1.4f)) break;
                 var side=Vector3.Cross(Vector3.up,q-p).normalized;
                 float w=(.21f+.22f*Noise(k+11))*(1-.75f*r/reach);
                 var shadow=Tint(Ink,.96f*fade);
                 Beam(p,q,side,w*1.85f,w*1.5f,shadow,shadow);
-                var c=Tint(slam?Blue:Ember,fade);
+                var c=Tint(slam?(radial?Violet:Blue):Ember,fade);
                 Beam(p,q,side,w*.95f,w*.58f,c,c);
                 var edge=Tint(slam?Ice:Gold,fade*(.5f+.5f*Noise(k+7)));
                 Beam(p,q,side,w*.37f,w*.08f,edge,edge);
@@ -212,10 +218,11 @@ namespace Doomfist
                 Beam(tail,p,right,.015f,.09f+flash*.25f,Tint(Ember,0),Tint(i%4==0?Ice:Pearl,1-f));
             }
         }
-        internal void Slam(float t,Func<float,float> reach,Func<float,float,float> height)
+        internal void Slam(float t,Func<float,float> reach,Func<float,float,float> height,bool super)
         {
             Clear();
-            ground=null;limit=reach;elevation=height;
+            ground=null;limit=reach;elevation=height;radial=super;
+            if(super) { Nova(t); return; }
             float front=Rules.Front(t);
             float fade=Clamp01((.78f-t)*2.6f);
             float crest=Clamp01((.49f-t)*8);

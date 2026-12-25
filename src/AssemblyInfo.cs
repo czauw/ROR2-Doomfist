@@ -6,5 +6,5 @@ using System.Reflection;
 [assembly: AssemblyCompany("czauw")]
 [assembly: AssemblyMetadata("Author", "czauw")]
 [assembly: AssemblyCopyright("Copyright © 2026 czauw (original mod code)")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]

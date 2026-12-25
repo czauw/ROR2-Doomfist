@@ -12,6 +12,7 @@
 __pycache__/
 
 !/Doomfist-release-v1.0.zip
+!/czauw-Doomfist-2.0.0.zip
 *.blend
 *.anim
 *.prefab

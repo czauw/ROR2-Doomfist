@@ -5,6 +5,61 @@ namespace Doomfist
     internal static class Rules
     {
         public const float WarningTime=.5f, FallTime=.2f, PunchRecovery=.3f, AirAcceleration=33.6f;
+        internal const float GuardEnter=.4f, GuardHold=3f, GuardLower=GuardHold, GuardEnd=GuardLower+.5f;
+        internal const float GuardCooldown=10, HasteDuration=8, HasteRate=1.3f;
+        internal static float GuardFactor(float dot) => dot>0?.1f:.25f;
+        internal struct BlockMeter
+        {
+            internal float DamageFraction { get; private set; }
+            internal bool Full { get; private set; }
+            internal static float Progress(float age,float fraction) =>
+                Unit(Math.Min(GuardHold,age)*.2f+fraction);
+            internal bool Advance(float age,float damage,float maxHealth)
+            {
+                if(Full) return false;
+                if(maxHealth>0 && damage>0) DamageFraction=Unit(DamageFraction+damage/(maxHealth*.2f));
+                Full=Progress(age,DamageFraction)>=.999999f;
+                return Full;
+            }
+        }
+        internal const int RippleLimit=3;
+        internal const float RippleLife=.42f;
+        internal struct GuardGate
+        {
+            float next;
+            internal bool Accept(float age)
+            {
+                if(age<0 || age>=GuardLower || age<next) return false;
+                next=age+.15f;
+                return true;
+            }
+        }
+        // Refill toggles on every full block, even if both charges were already stored.
+        // Restoring buffs on a new stage does not toggle it.
+        internal struct OverloadAudio
+        {
+            bool known,last,pending;
+            float cue,previous,fade,duck;
+            internal float Gain { get; private set; }
+            internal bool Tick(float now,bool refill,bool stored,bool punching)
+            {
+                if(known && refill!=last)
+                {
+                    pending=true;
+                    cue=now+.052f;
+                }
+                last=refill;
+                known=true;
+                float dt=Math.Max(0,now-previous);
+                previous=now;
+                fade=stored ? Unit(fade+dt/.08f) : 0;
+                duck=stored ? Unit(duck+(punching ? dt/.18f : -dt/.4f)) : 0;
+                Gain=Ease(fade)*(1-.73f*Ease(duck));
+                if(!pending || now<cue) return false;
+                pending=false;
+                return true;
+            }
+        }
         internal const float HearingRange=55f;
         internal static float VoiceGain(bool own,bool personal,float distance)
         {
@@ -13,7 +68,7 @@ namespace Doomfist
             float fade=Unit(1-distance/HearingRange);
             return .55f*fade*fade;
         }
-        public const float SkillGain=.7f*.8f*.85f*.75f;
+        public const float SkillGain=1.3574925f;
         internal static float GameGain(float master,float effects) =>
             Unit(master/100f)*Unit(effects/100f);
         internal const float AimDuration=4, ClimbLimit=50;
@@ -126,8 +181,27 @@ namespace Doomfist
             x=(float)(r*Math.Cos(a));
             y=(float)(r*Math.Sin(a));
         }
-        public const float LaunchSpeed=6.5f, LeapSpeed=36.4f, MinLeap=.5f;
+        public const float LaunchSpeed=6.5f*1.3f, LeapSpeed=36.4f, MinLeap=.5f;
+        internal const float SlamArmorReduction=50, SlamDebuffDuration=5, SlamSlowMultiplier=.6f;
+        internal static float SuperPunchCrit(float crit) => Math.Max(0,Math.Min(100,crit+50));
+        internal static float Takeoff(bool super) => LeapSpeed*(super?1.3f:1);
+        internal static float WaveSpan(bool super) => super?360:WaveDegrees;
+        internal static float KnockScale(bool super,bool anchored,bool large,bool teleporter,bool story)
+            => anchored ? 0 : !super ? (large || teleporter || story ? 0 : 1) : story ? .25f : teleporter ? .5f : 1;
         public const float StepUp=.65f, StepDown=.34f, DashSegment=.30f;
+        internal const float WaveRise=3f;
+        internal static bool WaveStep(float delta) => Math.Abs(delta)<=WaveRise+.0001f;
+        // For a unit direction and normal, -dot is the sine of the angle
+        // into the surface. A downhill shot may be steep in world space.
+        static readonly float MaxEntry=(float)Math.Sin(40*Math.PI/180);
+        internal static bool CanSkim(float normalY,float dot) =>
+            Walkable(normalY) && -dot<=MaxEntry+.00001f;
+        internal static float GroundCorrection(bool super,float rise,float clearance)
+        {
+            // For a 3D punch, only lift out of terrain. Never pull an upward shot back down.
+            float lift=rise-clearance;
+            return super ? Math.Max(0,lift) : Math.Max(-StepDown,Math.Min(rise,lift));
+        }
         public static bool Walkable(float normalY) => normalY>=.7071f;
         public const float WaveRadius = 28.6f, WaveDegrees = 100, WaveSpeed = 80;
         public const float Inner = 8, Outer = 25, WallWindow = .5f;
@@ -162,15 +236,17 @@ namespace Doomfist
             }
             internal T Handoff(double tick) => tick==stamp ? From : To;
         }
-        // Suppress only the component along the current horizontal velocity.
-        internal static void Steer(ref float x,ref float z,float vx,float vz)
+        internal static void AirInput(float right,float forward,float headingX,float headingZ,
+                                      out float x,out float z,bool forwardHeld=false)
         {
-            float speed2=vx*vx+vz*vz;
-            float dot=x*vx+z*vz;
-            if(dot<=0 || speed2<.000001f) return;
-            float forward=dot/speed2;
-            x-=forward*vx;
-            z-=forward*vz;
+            if(forwardHeld || forward>0)
+            {
+                x=z=0;
+                return;
+            }
+            float length=(float)Math.Sqrt(Math.Max(1,right*right+forward*forward));
+            x=(right*headingZ+forward*headingX)/length;
+            z=(forward*headingZ-right*headingX)/length;
         }
 
         internal static float FollowWeight(float dt) => (float)Math.Exp(-dt/.028f);
@@ -178,10 +254,15 @@ namespace Doomfist
             dt>0 ? Unit((float)((now-tick)/dt)) : 1;
         internal const float SlamDelay=.1f;
         internal static bool SlamDue(float now,float contact) => now-contact>=SlamDelay-.000001f;
-        public static float Slam(float t) => 6 + 12 * Unit(t / 2);
+        public static float Slam(float t) => (6 + 12 * Unit(t / 2)) * .75f;
         public static float Gravity(float t) => .65f + 2.35f * (float)Math.Pow(Unit(t / 2), 1.5);
         public static float Front(float t) => Math.Min(WaveRadius, t * WaveSpeed);
-        public static float Meteor(float distance) => distance <= Inner ? 40 : distance <= Outer ? 16 : 0;
+        // Both skills use positive stat bonuses without the movement curve's soft cap.
+        static float PunchStatBonus(float attackSpeed,float movement) =>
+            Math.Max(0,attackSpeed-1) + .5f*Math.Max(0,movement-1);
+        internal static float MeteorScale(float attackSpeed,float movement) =>
+            1 + .75f*PunchStatBonus(attackSpeed,movement);
+        public static float Meteor(float distance) => distance <= Inner ? 100 : distance <= Outer ? 50 : 0;
         public static float Barrier(int hits) => .05f * Math.Min(8, hits);
 
         // TurnYaw.csv has 40 frames of rotation and 20 frames of settling.
@@ -211,24 +292,36 @@ namespace Doomfist
 
         internal readonly struct Punch
         {
-            public readonly bool Blue;
+            public readonly bool Blue,Overcharged;
             public readonly float Speed, Distance, Direct, Length, EndWidth, Height, Knock, KnockDistance, Damage, Wall;
             public float Stun => Blue ? 1.5f : 1;
-            public float Extra => Blue ? 2 : 1;
-            public Punch(bool blue, float fraction, float movement)
+            public float Extra => Overcharged ? 1.5f : Blue ? 2 : 1;
+            public Punch(bool blue, float fraction, float movement,bool overcharged=false,float attackSpeed=1f)
             {
-                Blue = blue;
+                Overcharged=overcharged;
+                Blue=blue=blue || overcharged;
                 float t = Unit(fraction);
-                Speed = (blue ? 35 : 25) * (1 + t) * Growth(movement, 3);
-                Distance = (blue ? 12 + 23 * t : 8 + 17 * t) * Growth(movement, 2);
+                // Overcharge uses the base punch's travel time even if blue is stored.
+                bool blueTravel = blue && !overcharged;
+                Speed = (blueTravel ? 35 : 25) * (1 + t) * Growth(movement, 3);
+                Distance = (blueTravel ? 12 + 23 * t : 8 + 17 * t) * Growth(movement, 2);
+                if (overcharged)
+                {
+                    float duration = Distance / Speed + .5f;
+                    Speed *= 1.5f;
+                    Distance = Speed * duration;
+                }
                 Direct = blue ? 3 : 2.25f;
                 Length = blue ? 27 : 18;
                 EndWidth = blue ? 24 : 15;
                 Height = blue ? 9 : 6;
-                KnockDistance = blue ? 36 : 24;
+                KnockDistance = overcharged ? 48 : blue ? 36 : 24;
                 Knock = KnockDistance * (1 + t);
-                Damage = (6 + 10 * t) * (blue ? 1.5f : 1);
-                Wall = (2 + 4 * t) * (blue ? 1.5f : 1);
+                float boost = overcharged ? 2f : blue ? 1.5f : 1;
+                float stats = 1 + PunchStatBonus(attackSpeed,movement);
+                float scale = .75f * 1.10f * boost * stats;
+                Damage = (6 + 10 * t) * scale;
+                Wall = (2 + 4 * t) * scale;
             }
             public float HalfWidth(float z) => Direct + (.5f * EndWidth - Direct) * z / Length;
             public bool Contains(float x, float y, float z) =>

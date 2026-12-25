@@ -74,7 +74,14 @@ namespace Doomfist
     {
         internal bool Aiming => F && F.Aiming;
         float rise,zoom,height,footOffset;
-        Rules.Climb climb;
+        MeteorAim aim;
+        static readonly MeteorAim.Probe probe=ProbeGround;
+        static bool ProbeGround(Vector3 top,float distance,out Vector3 hit)
+        {
+            bool found=Physics.Raycast(top,Vector3.down,out var ground,distance,Combat.World,Combat.Ignore);
+            hit=ground.point;
+            return found && ground.normal.y>.35f;
+        }
         Rules.StrikeLook view;
         bool hasLook;
         // Consume the local rig's processed deltas once. RoR2 has already
@@ -90,7 +97,7 @@ namespace Doomfist
             m.view.Turn(delta.x,m.inputBank.skill2.down ? 0 : delta.y);
             m.hasLook=true;
         }
-        Vector3 start,point,dir;
+        Vector3 start,dir;
         StrikeRenderer fx;
         StrikeCamera camera;
         bool transfer;
@@ -101,7 +108,6 @@ namespace Doomfist
             A.Stop();
             F.Strike(true);
             start=B.footPosition;
-            point=start;
             dir=F.Flat;
             footOffset=transform.position.y-start.y;
             rise=Mathf.Max(.45f,.65f/Rate);
@@ -113,7 +119,10 @@ namespace Doomfist
         void Aim()
         {
             Object.Destroy(fx.gameObject);
-            fx=DrawZone.Effect("Target",point);
+            aim=new MeteorAim(start);
+            // Sample before movement, even when the first input crosses the edge.
+            aim.Move(Vector3.zero,false,Dt,probe);
+            fx=DrawZone.Effect("Target",start);
             F.Hidden=F.Aiming=true;
             B.MarkAllStatsDirty();
             A.Sound("Target",true,.3f,personal:true);
@@ -145,25 +154,20 @@ namespace Doomfist
             zoom=Mathf.MoveTowards(zoom,high?25+Rules.ClimbLimit:25,Dt*100);
             var move=inputBank.moveVector;
             move.y=0;
-            point+=Vector3.ClampMagnitude(move,1)*(25*Rules.Growth(F.Movement,2)*Dt);
-            var top=point;
-            float ceiling=climb.ProbeHeight(point.y,high);
-            // Start just above an exactly reachable ledge.
-            top.y=ceiling+.01f;
-            bool found=Physics.Raycast(top,Vector3.down,out var ground,Mathf.Infinity,Combat.World,Combat.Ignore);
-            found=found && ground.point.y<=ceiling+.001f;
-            if(found) point=ground.point;
-            fx.transform.position=point;
+            var step=Vector3.ClampMagnitude(move,1)*(25*Rules.Growth(F.Movement,2)*Dt);
+            aim.Move(step,high,Dt,probe);
+            // The ring shows the actual destination even when crossing a void.
+            fx.transform.position=aim.Landing ?? aim.Cursor;
             fx.viewCamera=A.View;
             fx.Sample(time/Rules.PulsePeriod);
             if(!isAuthority || (F.AimRemaining>0 && !inputBank.skill1.justPressed && !inputBank.skill4.justPressed)) return;
-            if(!found)
+            if(!aim.Landing.HasValue)
             {
-                F.Place(point+Vector3.up*footOffset);
+                F.Place(start+Vector3.up*footOffset);
                 Finish();
                 return;
             }
-            outer.SetNextState(new Fall {point=point,direction=F.Flat});
+            outer.SetNextState(new Fall {point=aim.Landing.Value,direction=F.Flat});
         }
         public override void ModifyNextState(EntityState state)
         {
@@ -196,7 +200,7 @@ namespace Doomfist
             // or into the sky must not swing the camera underneath the floor.
             float boom=Mathf.Max(50,pitch)*Mathf.Deg2Rad;
             var forward=Quaternion.Euler(0,view.Yaw,0)*Vector3.forward;
-            state.position=point+Vector3.up*zoom-forward*(zoom/Mathf.Tan(boom));
+            state.position=aim.Cursor+Vector3.up*zoom-forward*(zoom/Mathf.Tan(boom));
             state.rotation=Quaternion.Euler(pitch,view.Yaw,0);
             state.fov=72;
         }
@@ -271,7 +275,7 @@ namespace Doomfist
         {
             if(done) return;
             done=true;
-            Combat.Meteor(B,point);
+            Combat.Meteor(B,point,F.Movement);
             F.Empower(true);
             SkillAudio.Play(A,"2AD720",0,1,point);
             A.Recover("Impact",0,14,direction);

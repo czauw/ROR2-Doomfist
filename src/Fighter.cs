@@ -9,15 +9,16 @@ using EntityStates;
 namespace Doomfist
 {
     // Per-master memory survives ordinary stage changes.
-    internal sealed class Reserve : MonoBehaviour { internal bool Power; }
+    internal sealed class Reserve : MonoBehaviour { internal bool Power,Punch,Leap; }
 
     // KCC runs at -100. Present the interpolated pose before the default-order
     // camera and character model read the same transform in LateUpdate.
     [DefaultExecutionOrder(-50)]
-    internal sealed class Fighter : MonoBehaviour
+    internal sealed partial class Fighter : MonoBehaviour
     {
         internal CharacterBody Body;
         internal Actor Actor;
+        internal bool DashBoost,LeapBoost;
         internal bool Charging, Dashing, Striking, Aiming, Hidden, Leaping;
         internal float Grace, ChargeTime, NextRound, ReloadAfter, AimRemaining;
         internal Vector3 Forward, AirVelocity;
@@ -52,6 +53,8 @@ namespace Doomfist
             if (!NetworkServer.active || !Body.master) return;
             reserve=Body.master.GetComponent<Reserve>() ?? Body.master.gameObject.AddComponent<Reserve>();
             if(reserve.Power) Empower(true);
+            if(reserve.Punch) Store(true,true);
+            if(reserve.Leap) Store(false,true);
         }
         internal void Empower(bool value)
         {
@@ -237,19 +240,20 @@ namespace Doomfist
         void FixedUpdate()
         {
             if(interpolateDash) transform.position=dash.Latest;
+            SyncBlock();
             if(Grace>0)
             {
                 Grace-=Time.fixedDeltaTime;
                 if(Body.characterMotor.isGrounded) Grace=0;
             }
             if(Striking && NetworkServer.active) DropTargets();
-            if(reserve && Body.healthComponent && !Body.healthComponent.alive) reserve.Power=false;
+            if(reserve && Body.healthComponent && !Body.healthComponent.alive) reserve.Power=reserve.Punch=reserve.Leap=false;
         }
         void OnDisable()
         {
             ResetFollow();
             EndDashDisplay();
-            if(Body && Body.healthComponent && !Body.healthComponent.alive && reserve) reserve.Power=false;
+            if(Body && Body.healthComponent && !Body.healthComponent.alive && reserve) reserve.Power=reserve.Punch=reserve.Leap=false;
             if(Body && Body.characterMotor && Striking) Strike(false);
         }
 
@@ -259,6 +263,7 @@ namespace Doomfist
     {
         static readonly Action<CharacterBody,float> SetSpeed = Setter("moveSpeed");
         static readonly Action<CharacterBody,float> SetRegen = Setter("regen");
+        static readonly Action<CharacterBody,float> SetArmor = Setter("armor");
         static Action<CharacterBody,float> Setter(string property) =>
             (Action<CharacterBody,float>)Delegate.CreateDelegate(typeof(Action<CharacterBody,float>),
                 AccessTools.PropertySetter(typeof(CharacterBody),property));
@@ -274,10 +279,20 @@ namespace Doomfist
             h.Patch(AccessTools.Method(typeof(RoR2.UI.CrosshairManager),"UpdateCrosshair"),
                 postfix:new HarmonyMethod(typeof(FistHud),nameof(FistHud.Sync)));
             Before(typeof(HealthComponent),"TakeDamage",nameof(Damage));
-            Before(typeof(HealthComponent),"TakeDamageProcess",nameof(Damage));
+            h.Patch(AccessTools.Method(typeof(HealthComponent),"TakeDamageProcess"),
+                prefix:new HarmonyMethod(typeof(Hooks),nameof(Process)),
+                postfix:new HarmonyMethod(typeof(Hooks),nameof(CountHit)));
+            Before(typeof(CharacterMotor),"ApplyForceImpulse",nameof(AllowForce));
+            foreach(string method in new[]{"SetStun","OverrideStun","SetPain","SetFrozen","SetShock",
+                "SetImmobilize","SetMidasTouchFrozen","SetTaunt"})
+            {
+                Before(typeof(SetStateOnHurt),method,nameof(AllowControl));
+                Before(typeof(SetStateOnHurt),method+"Internal",nameof(AllowControl));
+            }
             Before(typeof(HealthComponent),"Suicide",nameof(Suicide),
                 new[]{typeof(GameObject),typeof(GameObject),typeof(DamageTypeCombo)});
             Before(typeof(CharacterBody),"SetBuffCount",nameof(Buffs));
+            Before(typeof(CharacterBody),"AddTimedBuffInternal",nameof(AllowTimed));
             Before(typeof(DotController),"InflictDot",nameof(Dot),new[]{typeof(InflictDotInfo).MakeByRefType()});
             Before(typeof(CharacterMotor),"PreMove",nameof(Move));
             Before(typeof(EntityStateMachine),"SetInterruptState",nameof(Interrupt));
@@ -294,14 +309,37 @@ namespace Doomfist
             if(f.Dashing) __0.force=Vector3.zero;
             return true;
         }
+        static bool AllowForce(CharacterMotor __instance) => !__instance.TryGetComponent(out Fighter f) || !f.Guarding;
+        static bool AllowControl(SetStateOnHurt __instance) => !__instance.TryGetComponent(out Fighter f) || !f.Guarding;
+        static bool Process(HealthComponent __instance,DamageInfo __0,out float __state)
+        {
+            __state=0;
+            if(!Damage(__instance,__0)) return false;
+            if(!NetworkServer.active || !__instance.TryGetComponent(out Fighter f) || !f.Guarding ||
+                __0.rejected || __instance.godMode || f.Body.HasBuff(DLC2Content.Buffs.HiddenRejectAllDamage)) return true;
+            __0.force=Vector3.zero;
+            var source=__0.attacker ? __0.attacker.transform.position : __0.position;
+            var delta=source-f.Body.corePosition;
+            __state=__0.damage;
+            __0.damage*=Rules.GuardFactor(Vector3.Dot(delta,f.Flat));
+            return true;
+        }
+        static void CountHit(HealthComponent __instance,DamageInfo __0,float __state)
+        {
+            if(__state>0 && !__0.rejected && __instance.alive && __instance.TryGetComponent(out Fighter f))
+                f.ChargeGuard(__state);
+        }
         static bool Suicide(HealthComponent __instance) => !__instance.TryGetComponent(out Fighter f) || !f.Striking;
         static bool Dot(ref InflictDotInfo __0) => !__0.victimObject || !__0.victimObject.TryGetComponent(out Fighter f) || !f.Striking;
+        static bool AllowTimed(CharacterBody __instance,BuffDef __0) =>
+            !__instance.TryGetComponent(out Fighter f) || !f.Guarding || !Fighter.IsControl(__0);
         static bool Buffs(CharacterBody __instance,BuffIndex __0,int __1) =>
-            !__instance.TryGetComponent(out Fighter f) || !f.Striking || __1<=__instance.GetBuffCount(__0) ||
-            !BuffCatalog.GetBuffDef(__0).isDebuff;
+            !__instance.TryGetComponent(out Fighter f) || (!f.Striking && !f.Guarding) ||
+            __1<=__instance.GetBuffCount(__0) ||
+            !(f.Striking ? BuffCatalog.GetBuffDef(__0).isDebuff : Fighter.IsControl(BuffCatalog.GetBuffDef(__0)));
         static bool Interrupt(EntityStateMachine __instance, InterruptPriority __1)
         {
-            if(__1==InterruptPriority.Skill || __1<InterruptPriority.Pain || !__instance.TryGetComponent(out Fighter f) || !f.Locked) return true;
+            if(__1==InterruptPriority.Skill || __1<InterruptPriority.Pain || !__instance.TryGetComponent(out Fighter f) || (!f.Locked && !f.Guarding)) return true;
             return __1>=InterruptPriority.Death && !f.Striking;
         }
         static bool Move(CharacterMotor __instance)
@@ -316,9 +354,12 @@ namespace Doomfist
         {
             var b=__instance;
             if(!b || !Plugin.Root || Plugin.Root.buffIndex==BuffIndex.None) return;
-            float speed=b.HasBuff(Plugin.Root)?0:b.HasBuff(Plugin.HeavySlow)?.2f:b.HasBuff(Plugin.Slow)?.5f:1;
+            float speed=b.HasBuff(Plugin.Root)?0:b.HasBuff(Plugin.HeavySlow)?.2f:b.HasBuff(Plugin.Slow)?.5f:
+                b.HasBuff(Plugin.SlamSlow)?Rules.SlamSlowMultiplier:1;
+            if(b.HasBuff(Plugin.SlamArmor)) SetArmor(b,b.armor-Rules.SlamArmorReduction);
             if(b.TryGetComponent(out Fighter f))
             {
+                if(f.Guarding) speed*=.8f;
                 if(f.Charging) speed*=.65f;
                 if(f.Aiming) SetRegen(b,b.regen*8);
             }

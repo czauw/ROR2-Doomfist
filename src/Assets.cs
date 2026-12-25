@@ -62,7 +62,7 @@ namespace Doomfist
                 }
             }
             Names = Encoding.UTF8.GetString(Bytes["Skeleton"]).Split('\n');
-            foreach (string name in new[]{"Primary","Secondary","Utility","Special","Charged","Passive","Portrait"})
+            foreach (string name in new[]{"Primary","Secondary","Utility","Special","Charged","SuperPunch","SuperLeap","Passive","Portrait","Guard"})
             {
                 var t = Texture(name);
                 Icons[name] = Sprite.Create(t,new Rect(0,0,t.width,t.height),Vector2.one*.5f);
@@ -78,6 +78,8 @@ namespace Doomfist
         static Material SkinMaterial(Shader shader,string key)
         {
             var atlas=Texture(key);
+            // Formal stores the gauntlet in the preceding U tile.
+            atlas.wrapMode=TextureWrapMode.Repeat;
             atlas.anisoLevel=4;
             atlas.mipMapBias=-.4f;
             var material=new Material(shader) { name="E729 "+key, mainTexture=atlas };
@@ -142,6 +144,82 @@ namespace Doomfist
             return obj.transform;
         }
 
+        static Mesh ReadMesh(BinaryReader b,int n,Matrix4x4[] bind,string key,int slots)
+        {
+            var v = new Vector3[n];
+            var normals = new Vector3[n];
+            var uv = new Vector2[n];
+            var weights = new BoneWeight[n];
+            for(int i=0;i<n;i++) { v[i]=Vector(b); v[i].x *= -1; }
+            for(int i=0;i<n;i++) { normals[i]=Vector(b); normals[i].x *= -1; }
+            for(int i=0;i<n;i++) uv[i]=new Vector2(b.ReadSingle(),b.ReadSingle());
+            for(int i=0;i<n;i++) weights[i]=new BoneWeight {
+                boneIndex0=b.ReadInt32(),boneIndex1=b.ReadInt32(),boneIndex2=b.ReadInt32(),boneIndex3=b.ReadInt32()};
+            for(int i=0;i<n;i++)
+            {
+                weights[i].weight0=b.ReadSingle(); weights[i].weight1=b.ReadSingle();
+                weights[i].weight2=b.ReadSingle(); weights[i].weight3=b.ReadSingle();
+            }
+            var mesh = new Mesh {name=key,vertices=v,normals=normals,uv=uv,boneWeights=weights,bindposes=bind,subMeshCount=slots};
+            for(int k=0;k<slots;k++)
+            {
+                int[] tri = new int[b.ReadInt32()];
+                for(int j=tri.Length-1;j>=0;j--) tri[j]=b.ReadInt32();
+                mesh.SetTriangles(tri,k);
+            }
+            mesh.RecalculateTangents();
+            return mesh;
+        }
+
+        static readonly Mesh[] variants=new Mesh[4];
+        static readonly Material[][] outfits=new Material[4][];
+        // Only swap the gauntlet slot. Never mutate the shared normal outfit.
+        static readonly Material[][] heated=new Material[4][];
+        internal static void Heat(SkinnedMeshRenderer target,int index,bool active)
+        {
+            var normal=index==0?materials:outfits[index];
+            if(active && heated[index]==null)
+            {
+                string key="Overload"+(index==0?"Skin":Wardrobe.Keys[index]);
+                if(!Bytes.ContainsKey(key+".png")) return;
+                var copy=(Material[])normal.Clone();
+                copy[1]=SkinMaterial(normal[1].shader,key);
+                heated[index]=copy;
+            }
+            target.sharedMaterials=active?heated[index]:normal;
+        }
+
+        internal static void Dress(SkinnedMeshRenderer target,int index)
+        {
+            if(index==0)
+            {
+                target.sharedMesh=mesh;
+                target.sharedMaterials=materials;
+                return;
+            }
+            if(!variants[index])
+            {
+                string key=Wardrobe.Keys[index];
+                var mats=new Material[3];
+                for(int i=0;i<mats.Length;i++) mats[i]=SkinMaterial(materials[0].shader,key+i);
+                using(var b=new BinaryReader(new MemoryStream(Bytes[key])))
+                    {
+                    var bind=mesh.bindposes;
+                    if(index==1)
+                    {
+                        var waist=bind[Coat.Waist];
+                        int count=bind.Length;
+                        Array.Resize(ref bind,count+CoatMotion.Count);
+                        for(int j=count;j<bind.Length;j++) bind[j]=waist;
+                    }
+                    variants[index]=ReadMesh(b,b.ReadInt32(),bind,key,3);
+                }
+                outfits[index]=mats;
+            }
+            target.sharedMesh=variants[index];
+            target.sharedMaterials=outfits[index];
+        }
+
         internal static Transform[] Skin(Transform root, out SkinnedMeshRenderer renderer)
         {
             using (var b = new BinaryReader(new MemoryStream(Bytes["Skin"])))
@@ -165,28 +243,7 @@ namespace Doomfist
                 {
                     var bind = new Matrix4x4[count];
                     for (int i=0;i<count;i++) bind[i] = bones[i].worldToLocalMatrix * root.localToWorldMatrix;
-                    var v = new Vector3[n];
-                    var normals = new Vector3[n];
-                    var uv = new Vector2[n];
-                    var weights = new BoneWeight[n];
-                    for(int i=0;i<n;i++) { v[i]=Vector(b); v[i].x *= -1; }
-                    for(int i=0;i<n;i++) { normals[i]=Vector(b); normals[i].x *= -1; }
-                    for(int i=0;i<n;i++) uv[i]=new Vector2(b.ReadSingle(),b.ReadSingle());
-                    for(int i=0;i<n;i++) weights[i]=new BoneWeight {
-                        boneIndex0=b.ReadInt32(),boneIndex1=b.ReadInt32(),boneIndex2=b.ReadInt32(),boneIndex3=b.ReadInt32()};
-                    for(int i=0;i<n;i++)
-                    {
-                        weights[i].weight0=b.ReadSingle(); weights[i].weight1=b.ReadSingle();
-                        weights[i].weight2=b.ReadSingle(); weights[i].weight3=b.ReadSingle();
-                    }
-                    mesh = new Mesh {name="E729",vertices=v,normals=normals,uv=uv,boneWeights=weights,bindposes=bind,subMeshCount=2};
-                    for(int k=0;k<2;k++)
-                    {
-                        int[] tri = new int[b.ReadInt32()];
-                        for(int j=tri.Length-1;j>=0;j--) tri[j]=b.ReadInt32();
-                        mesh.SetTriangles(tri,k);
-                    }
-                    mesh.RecalculateTangents();
+                    mesh=ReadMesh(b,n,bind,"E729",2);
                 }
                 renderer = root.gameObject.AddComponent<SkinnedMeshRenderer>();
                 renderer.sharedMesh = mesh;

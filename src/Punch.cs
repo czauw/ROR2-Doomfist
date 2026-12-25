@@ -62,7 +62,7 @@ namespace Doomfist
             F.Charging=true;
             F.ChargeTime=0;
             B.MarkAllStatsDirty();
-            A.Sound("326E88",true);
+            A.BeginChargeAudio(Rate);
         }
         public override void FixedUpdate()
         {
@@ -72,7 +72,7 @@ namespace Doomfist
             A.Charge(F.ChargeTime,dir);
             if(!full && F.ChargeTime>=1) { full=true; A.Sound("Ready",personal:true); }
             if(!isAuthority || outer.HasPendingState() || (inputBank.skill2.down && F.ChargeTime<1.3f)) return;
-            outer.SetNextState(new Dash { direction=dir,
+            outer.SetNextState(new Dash { direction=F.SuperPunch?GetAimRay().direction:dir, super=F.SuperPunch,
                 fraction=Mathf.Clamp01(F.ChargeTime), blue=F.Blue });
         }
         public override void OnExit()
@@ -88,7 +88,7 @@ namespace Doomfist
     {
         internal Vector3 direction,origin;
         internal float fraction;
-        internal bool blue;
+        internal bool blue,super;
         float movement,travel;
         Rules.Punch p;
         bool stopped,grounded,jumpCancel;
@@ -100,7 +100,9 @@ namespace Doomfist
         public override void OnEnter()
         {
             base.OnEnter();
-            direction=Vector3.ProjectOnPlane(direction,Vector3.up).normalized;
+            if(NetworkServer.active) super=super && F.SuperPunch;
+            F.DashBoost=super;
+            direction=super ? direction.normalized : Vector3.ProjectOnPlane(direction,Vector3.up).normalized;
             if(direction.sqrMagnitude<.5f) direction=F.Flat;
             if(isAuthority)
             {
@@ -112,13 +114,14 @@ namespace Doomfist
             }
             position=origin;
             jumpCancel=isAuthority && inputBank.jump.justPressed;
-            p=new Rules.Punch(blue,fraction,movement);
+            p=new Rules.Punch(blue,fraction,movement,super,B.attackSpeed);
+            if(super) F.Store(true,false);
             F.Empower(false);
             F.Dashing=true;
             F.LockMotion();
             if(isAuthority) F.BeginDashDisplay(origin);
-            A.Sound("2AF2DC");
-            A.Dash(0,0,direction,blue);
+            A.Sound("2AF2DC",layer:super?"OverloadPunch":null);
+            A.Dash(0,0,direction,blue,super);
         }
         // Step only while supported. A raised sweep checks the head and torso,
         // then a downward sphere sweep places the capsule on its new support.
@@ -130,6 +133,35 @@ namespace Doomfist
             var b=position+k.CharacterTransformToCapsuleTopHemi;
             float radius=Motor.capsuleRadius-Skin;
             bool wall=Physics.CapsuleCast(a,b,radius,direction,out var hit,step+Skin,Combat.World,Combat.Ignore);
+            if(super)
+            {
+                if(!wall)
+                {
+                    // Keep a downward shot on a continuous ramp even when the
+                    // next segment is slightly steeper than the aim direction.
+                    if(!grounded || direction.y>0) { grounded=false; return false; }
+                    var tip=a+direction*step;
+                    if(!Physics.SphereCast(tip,radius,Vector3.down,out var below,Rules.StepDown+Skin,
+                        Combat.World,Combat.Ignore) || !Rules.CanSkim(below.normal.y,Vector3.Dot(direction,below.normal)))
+                    {
+                        grounded=false;
+                        return false;
+                    }
+                    if(direction.y<0) lift=Mathf.Min(0,Skin-below.distance);
+                    return false;
+                }
+                bool ground=Rules.Walkable(hit.normal.y);
+                bool slide=Rules.CanSkim(hit.normal.y,Vector3.Dot(direction,hit.normal));
+                // Horizontal shots still climb walkable uphill grades. Preserve
+                // the curb probe for a grounded capsule striking a step edge.
+                bool stepEdge=grounded && !ground && direction.y>-.65f;
+                if(!slide && !(ground && direction.y>=0) && !stepEdge)
+                {
+                    step=Mathf.Max(0,hit.distance-Skin);
+                    return true;
+                }
+                grounded=true;
+            }
             if(grounded)
             {
                 float up=Rules.StepUp;
@@ -156,8 +188,17 @@ namespace Doomfist
                         }
                         if(support)
                         {
-                            lift=Mathf.Clamp(up+Skin-floor.distance,-Rules.StepDown,up);
-                            return false;
+                            lift=Rules.GroundCorrection(super,up,floor.distance-Skin);
+                            if(!super) return false;
+                            // The cast extends by Skin. If only its margin touched
+                            // the slope, this segment can complete without any lift.
+                            if(lift<=0 && (hit.distance>=step || Rules.Walkable(hit.normal.y))) return false;
+                            if(lift>0 && lift<=up+.0001f)
+                            {
+                                grounded=true;
+                                return false;
+                            }
+                            lift=0;
                         }
                     }
                     else if(!wall) grounded=false; // Leaving a ledge preserves horizontal flight.
@@ -233,11 +274,11 @@ namespace Doomfist
                 if(first || blocked) break;
             }
             if(isAuthority) F.PlaceDash(position);
-            A.Dash(previousTravel/p.Distance,travel/p.Distance,direction,blue);
+            A.Dash(previousTravel/p.Distance,travel/p.Distance,direction,blue,super);
             if(!isAuthority || (!first && !blocked && travel<p.Distance-.0001f)) return;
             stopped=true;
             outer.SetNextState(new Impact {first=first?first.gameObject:null,contact=contact,direction=direction,
-                fraction=fraction,blue=blue,blocked=blocked,
+                fraction=fraction,blue=blue,super=super,blocked=blocked,
                 sound=Rules.PunchSound(first,blocked,impactRandom)});
         }
         public override void ModifyNextState(EntityState next)
@@ -261,6 +302,7 @@ namespace Doomfist
             }
             // Remote peers don't receive the local jump input. A follow-up skill
             // replaces this pose on entry, while a plain jump keeps it.
+            if(!stopped) F.DashBoost=false;
             if(!stopped) A.RecoverPunch(false,direction);
             else A.Stop();
             base.OnExit();
@@ -268,12 +310,12 @@ namespace Doomfist
         public override void OnSerialize(NetworkWriter w)
         {
             base.OnSerialize(w);
-            w.Write(origin); w.Write(direction); w.Write(fraction); w.Write(blue); w.Write(movement); w.Write(grounded);
+            w.Write(origin); w.Write(direction); w.Write(fraction); w.Write(blue); w.Write(super); w.Write(movement); w.Write(grounded);
         }
         public override void OnDeserialize(NetworkReader r)
         {
             base.OnDeserialize(r);
-            origin=r.ReadVector3(); direction=r.ReadVector3(); fraction=r.ReadSingle(); blue=r.ReadBoolean(); movement=r.ReadSingle(); grounded=r.ReadBoolean();
+            origin=r.ReadVector3(); direction=r.ReadVector3(); fraction=r.ReadSingle(); blue=r.ReadBoolean(); super=r.ReadBoolean(); movement=r.ReadSingle(); grounded=r.ReadBoolean();
         }
     }
 
@@ -283,25 +325,40 @@ namespace Doomfist
         internal int sound=-1;
         internal GameObject first;
         internal Vector3 contact,direction;
-        internal bool blue,blocked;
+        internal bool blue,blocked,super;
         internal float fraction;
         public override void OnEnter()
         {
             base.OnEnter();
-            A.RecoverPunch(first || blocked || sound>=0,direction);
-            if(sound>=0 && sound<Sounds.Length) A.Sound(Sounds[sound]);
-            if(first) Combat.Crush(B,first.GetComponent<HealthComponent>(),contact,direction,new Rules.Punch(blue,fraction,1));
+            if(NetworkServer.active) super=super && F.DashBoost;
+            F.DashBoost=false;
+            bool connected=first || blocked || sound>=0;
+            if(super && connected)
+            {
+                // A wall stop has no hurtbox point. Trace the short gap from the capsule.
+                var point=contact;
+                if(!first && (sound>=3 || (sound<0 && blocked)))
+                    point=Physics.Raycast(B.corePosition,direction,out var wall,2.5f,Combat.World,Combat.Ignore)
+                        ? wall.point : B.corePosition+direction*.82f;
+                A.PunchContact(point,direction);
+            }
+            A.RecoverPunch(connected,direction);
+            if(sound>=0 && sound<Sounds.Length)
+                A.Sound(Sounds[sound],layer:super?"OverloadContact":null);
+            // Snapshot server stats once for every target and the delayed wall hits.
+            if(first && NetworkServer.active) Combat.Crush(B,first.GetComponent<HealthComponent>(),contact,direction,
+                new Rules.Punch(blue,fraction,F.Movement,super,B.attackSpeed));
             Finish();
         }
         public override void OnSerialize(NetworkWriter w)
         {
             base.OnSerialize(w);
-            w.Write(first); w.Write(contact); w.Write(direction); w.Write(blue); w.Write(blocked); w.Write(fraction); w.Write((byte)(sound+1));
+            w.Write(first); w.Write(contact); w.Write(direction); w.Write(blue); w.Write(super); w.Write(blocked); w.Write(fraction); w.Write((byte)(sound+1));
         }
         public override void OnDeserialize(NetworkReader r)
         {
             base.OnDeserialize(r);
-            first=r.ReadGameObject(); contact=r.ReadVector3(); direction=r.ReadVector3(); blue=r.ReadBoolean(); blocked=r.ReadBoolean(); fraction=r.ReadSingle(); sound=r.ReadByte()-1;
+            first=r.ReadGameObject(); contact=r.ReadVector3(); direction=r.ReadVector3(); blue=r.ReadBoolean(); super=r.ReadBoolean(); blocked=r.ReadBoolean(); fraction=r.ReadSingle(); sound=r.ReadByte()-1;
         }
     }
 }

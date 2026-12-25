@@ -15,7 +15,7 @@ namespace Doomfist
             internal readonly WaveVoice player=new WaveVoice();
             internal Actor owner;
             internal int channel;
-            internal string key;
+            internal string key,layer;
             internal float lastUse,gain;
             internal bool personal,own;
             internal Vector3? source;
@@ -80,7 +80,8 @@ namespace Doomfist
             }
             return Rules.VoiceGain(own,personal,nearest)*Rules.SkillGain*Mathf.Clamp01(Volume.Value)*GameVolume();
         }
-        internal static void Play(Actor owner,string key,int channel,float gain,Vector3? source=null,bool personal=false)
+        internal static void Play(Actor owner,string key,int channel,float gain,Vector3? source=null,bool personal=false,
+            string layer=null,float rate=1,float elapsed=0)
         {
             if(Application.isBatchMode || Application.platform!=RuntimePlatform.WindowsPlayer ||
                Time.realtimeSinceStartup<retry || Volume==null || !Assets.Sounds.TryGetValue(key,out var pcm)) return;
@@ -91,7 +92,11 @@ namespace Doomfist
                 {
                     if(channel!=0 && voice.owner==owner && voice.channel==channel)
                     {
-                        if(voice.key==key && voice.player.Busy) return;
+                        if(voice.key==key && voice.layer==layer && voice.player.Busy)
+                        {
+                            voice.gain=gain;
+                            return;
+                        }
                         slot=voice;
                         break;
                     }
@@ -104,7 +109,10 @@ namespace Doomfist
                     if(voices.Count>=16) return;
                     voices.Add(slot=new Slot());
                 }
-                slot.player.Play(pcm,level,channel!=0);
+                short[] extra=null;
+                if(layer!=null) Assets.Sounds.TryGetValue(layer,out extra);
+                slot.player.Play(new SkillTrack(pcm,level,channel!=0,extra,rate,elapsed),level);
+                slot.layer=layer;
                 slot.own=own;
                 slot.personal=personal;
                 slot.source=source;

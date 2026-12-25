@@ -136,10 +136,13 @@ namespace Doomfist
             }
         }
 
-        public void Draw(int frame, Vector3 basePoint, Quaternion direction, float radius, float angle, bool follow = false)
+        public void Draw(float pose, Vector3 basePoint, Quaternion direction, float radius, float angle, bool follow = false, bool super = false)
         {
             Clear();
+            int frame = (int)pose;
             if (frame >= frames.Length) return;
+            float blend = super ? pose-frame : 0;
+            var next = frames[Mathf.Min(frame+1,frames.Length-1)];
             transform.SetPositionAndRotation(basePoint,direction);
             var camera = cameraProvider != null ? cameraProvider() : Camera.main;
             var local = Quaternion.Inverse(direction) * (camera ? camera.transform.rotation : direction);
@@ -150,9 +153,18 @@ namespace Doomfist
             int index = -1;
             int age = 0, branches = 0;
             var inverse = Quaternion.Inverse(direction);
-            foreach (var e in frames[frame])
+            foreach (var source in frames[frame])
             {
                 index++;
+                var e=source;
+                if(blend>0 && index<73 && index<next.Length && next[index].kind==e.kind)
+                {
+                    var target=next[index];
+                    e.a=Vector3.Lerp(e.a,target.a,blend);
+                    e.b=Vector3.Lerp(e.b,target.b,blend);
+                    e.width=Mathf.Lerp(e.width,target.width,blend);
+                    e.color=Color.Lerp(e.color,target.color,blend);
+                }
                 Vector3 a = e.a, b = e.b;
                 a.x = -a.x;
                 bool line = e.kind == 0 || e.kind == 4;
@@ -190,6 +202,17 @@ namespace Doomfist
                 }
             }
             mesh.SetVertices(vertices);
+            if(super)
+            {
+                for(int i=0;i<colors.Count;i++)
+                {
+                    var c=colors[i];
+                    float k=Mathf.Clamp01(c.r+.32f*c.g);
+                    var hue=Color.Lerp(new Color(.38f,.09f,1),new Color(.3f,.93f,1),k);
+                    hue.a=c.a;
+                    colors[i]=hue;
+                }
+            }
             mesh.SetColors(colors); mesh.SetUVs(0,uv);
             mesh.SetTriangles(indices,0);
         }

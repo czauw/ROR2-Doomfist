@@ -9,6 +9,8 @@ namespace Doomfist
         internal GroundProjection ground;
         internal Camera viewCamera;
         internal string key;
+        internal Vector3 direction;
+        internal float floorOffset;
         Mesh mesh;
         float elapsed;
         void Awake()
@@ -39,6 +41,14 @@ namespace Doomfist
         }
         void LateUpdate()
         {
+            if(key=="Punch")
+            {
+                var cam=viewCamera?viewCamera:Camera.main;
+                art.PunchBurst(elapsed,cam?cam.transform.forward:direction,direction,ground,floorOffset);
+                Upload();
+                elapsed+=Time.deltaTime;
+                return;
+            }
             if(key!="Impact") return;
             Sample(elapsed);
             elapsed+=Time.deltaTime;

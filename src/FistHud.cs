@@ -14,7 +14,8 @@ namespace Doomfist
         static readonly Color Ready=new Color(1,.89f,.64f);
         readonly Image[] ammo=new Image[Rules.AmmoSlots];
         readonly Image[] charge=new Image[5];
-        RectTransform root,meter,caption;
+        RectTransform root,meter,caption,block;
+        Image energy;
         TMP_Text label;
         int lastTime=-1;
         bool lastAim;
@@ -70,6 +71,11 @@ namespace Doomfist
                 slot.localRotation=Quaternion.Euler(0,0,9);
                 ammo[i]=Box(slot,"Stock",0,0,13,6,Ready);
             }
+            block=Box(root,"Power Block",51,0,11,90,Ink).rectTransform;
+            energy=Box(block,"Energy",0,0,7,86,Plugin.Blue);
+            energy.rectTransform.pivot=new Vector2(.5f,0);
+            energy.rectTransform.anchoredPosition=new Vector2(0,-43);
+            for(int i=1;i<5;i++) Box(block,"Tick",0,-43+17.2f*i,9,1,Ink);
             meter=Node(root,"Rocket Punch",0,-60,0,0);
             for(int i=0;i<charge.Length;i++)
             {
@@ -92,11 +98,18 @@ namespace Doomfist
             int count=primary && primary.skillDef is FistSkill ? Rules.VisibleAmmo(primary.stock) : 0;
             for(int i=0;i<ammo.Length;i++)
                 ammo[i].color=i<count ? Ready : Dim;
+            block.gameObject.SetActive(f.Guarding);
+            if(f.Guarding)
+            {
+                float fraction=f.BlockProgress;
+                energy.rectTransform.sizeDelta=new Vector2(7,86*fraction);
+                energy.color=fraction>=1?new Color(1,.24f,.63f):Plugin.Blue;
+            }
             meter.gameObject.SetActive(f.Charging);
             bool full=f.Charging && f.ChargeTime>=1;
             if(f.Charging)
             {
-                Color tint=f.Blue ? Plugin.Blue : Plugin.Gold;
+                Color tint=f.SuperPunch ? new Color(1,.22f,.38f) : f.Blue ? Plugin.Blue : Plugin.Gold;
                 if(full) tint=Color.Lerp(tint,Color.white,.48f);
                 for(int i=0;i<charge.Length;i++)
                 {

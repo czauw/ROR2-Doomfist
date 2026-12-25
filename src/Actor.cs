@@ -8,7 +8,7 @@ namespace Doomfist
     // The lobby and the player use the same mesh and clip table. The player keeps
     // the template's invisible rig for item attachments, aim origin and hurtboxes.
     [DefaultExecutionOrder(800)]
-    internal sealed class Actor : MonoBehaviour
+    internal sealed partial class Actor : MonoBehaviour
     {
         static readonly string[] Runs={"RunF","RunFR","RunR","RunBR","RunB","RunBL","RunL","RunFL"};
         static readonly string[] Aim={"AimDown90","AimDown75","AimDown60","AimDown45","AimDown30","AimDown15",
@@ -18,6 +18,9 @@ namespace Doomfist
         Transform[] bones;
         SkinnedMeshRenderer skin;
         bool bound;
+        ModelSkinController wardrobe;
+        int worn;
+        Coat coat;
         int shot,slam,refill,stock=-1;
         static readonly string[] Shots={"2AE3EC","2AE423","2AE3F7","2AE449","2AE3FA"};
         static readonly string[] Slams={"2AAD8D","2AAD18","2AACC8","2AACCB"};
@@ -43,7 +46,7 @@ namespace Doomfist
         Quaternion shotRotation;
         Vector3[] pelletEnds;
         bool blue;
-        float chargeFrom,dashFrom,dashTo,recoveryFrame,recoveryFade,punchStart;
+        float chargeFrom,dashFrom,dashTo,dashPhase,recoveryFrame,recoveryFade,punchStart;
         string recoveryClip;
         internal Camera View
         {
@@ -57,10 +60,11 @@ namespace Doomfist
         void Awake()
         {
             transform.localScale=Vector3.one*Assets.ModelScale;
+            wardrobe=GetComponentInParent<ModelSkinController>();
             bones=Assets.Skin(transform,out skin);
             Sample("LobbyIntro",0);
         }
-        void OnEnable() { time=0; }
+        void OnEnable() { time=0; coat?.Reset(); }
         internal void Bind(Fighter fighter)
         {
             f=fighter;
@@ -111,7 +115,7 @@ namespace Doomfist
             var motor=f.Body.characterMotor;
             var velocity=motor.velocity;
             velocity.y=0;
-            bool free=action==null || action=="Charge" || action=="Cannon";
+            bool free=action=="Guard" || action==null || action=="Charge" || action=="Cannon";
             if(!hasYaw || !free)
             {
                 yaw=targetYaw;
@@ -199,13 +203,25 @@ namespace Doomfist
 
         }
 
-        internal void Sound(string key,bool loop=false,float gain=1,bool personal=false)
+        float chargeRate=1;
+        Rules.OverloadAudio overloadAudio;
+        internal void Sound(string key,bool loop=false,float gain=1,bool personal=false,string layer=null)
         {
-            SkillAudio.Play(this,key,loop?1:0,gain,personal:personal);
+            SkillAudio.Play(this,key,loop?1:0,gain,personal:personal,layer:layer);
         }
-        internal void SlamSound()
+        internal void BeginChargeAudio(float speed)
         {
-            Sound(Slams[slam++%Slams.Length]);
+            chargeRate=speed;
+            ChargeAudio();
+        }
+        void ChargeAudio()
+        {
+            SkillAudio.Play(this,"326E88",1,1,layer:f.SuperPunch?"OverloadCharge":null,
+                rate:chargeRate,elapsed:f.ChargeTime);
+        }
+        internal void SlamSound(bool super)
+        {
+            Sound(Slams[slam++%Slams.Length],layer:super?"OverloadGround":null);
             Sound("2AF23C",false,.28f);
         }
         void UpdateAudio()
@@ -217,13 +233,20 @@ namespace Doomfist
                 stock=primary.stock;
             }
             // Re-enter audible range during an existing charge.
-            if(f.Charging) Sound("326E88",true);
+            if(f.Charging) ChargeAudio();
             else if(f.Aiming) Sound("Target",true,.3f,personal:true);
-            if(f.Blue && !f.Hidden && !f.Dashing)
+            if(!f.Hidden && (f.Overcharged || (f.Blue && !f.Dashing)))
                 SkillAudio.Play(this,"326E87",2,.28f,personal:true);
             else SkillAudio.Stop(this,2);
+
+            bool stored=f.Overcharged && !f.Hidden;
+            if(overloadAudio.Tick(time,f.Body.HasBuff(Plugin.Refill),stored,
+                (f.Charging && f.SuperPunch) || (f.Dashing && f.DashBoost)))
+                Sound("OverloadActivate");
+            if(stored) SkillAudio.Play(this,"OverloadLoop",3,overloadAudio.Gain,personal:true);
+            else SkillAudio.Stop(this,3);
         }
-        void OnDisable() => SkillAudio.Stop(this,-1);
+        void OnDisable() { ResetPower(); wasStored=false; overloadAudio=default; EndGuard(); SkillAudio.Stop(this,-1); }
 
         internal void Stop()
         {
@@ -248,16 +271,20 @@ namespace Doomfist
         internal void Charge(float t,Vector3 dir)
         {
             chargeFrom=action=="Charge"?frame:0;
+            hotPunch=f.SuperPunch;
             action="Charge"; facing=dir; frame=Mathf.Clamp01(t)*130; blue=f.Blue;
         }
-        internal void Dash(float from,float to,Vector3 dir,bool empowered)
+        bool hotPunch,hotLeap;
+        internal void Dash(float from,float to,Vector3 dir,bool empowered,bool super)
         {
             dashFrom=from; dashTo=to;
+            hotPunch=super;
             action="Dash"; facing=dir; blue=empowered;
         }
         float leapLift,previousLift,previousLeap;
-        internal void Leap(float key, Vector3 dir,float lift=0)
+        internal void Leap(float key, Vector3 dir,bool super,float lift=0)
         {
+            hotLeap=super;
             previousLeap=action=="Leap"?frame:key;
             previousLift=action=="Leap"?leapLift:lift;
             leapLift=lift;
@@ -287,12 +314,27 @@ namespace Doomfist
         }
         void RenderCharge(bool charge)
         {
+            if(hotPunch)
+            {
+                if(jetRoot) jetRoot.gameObject.SetActive(false);
+            }
+            else PrepareJet(charge?12+(int)frame:(int)frame);
+            if(charge)
+            {
+                float pitch=Mathf.Asin(Mathf.Clamp(f.Aim.direction.y,-1,1))*Mathf.Rad2Deg;
+                float i=Mathf.Clamp(6+pitch/15,0,12);
+                Sample(Aim[(int)i],frame,1,true);
+                Sample(Aim[Math.Min(12,(int)i+1)],frame,i-(int)i,true);
+            }
+            else Sample("Rocket",frame);
+        }
+        void PrepareJet(int key)
+        {
             if(!jetRoot)
             {
                 jetRoot=Assets.Child(bones[50],"Exhaust");
                 jet=new RocketJet(jetRoot.gameObject,Assets.Ion,Assets.Bytes["Jet"]);
             }
-            int key=charge?12+(int)frame:(int)frame;
             jetRoot.gameObject.SetActive(true);
             // Jet vertices are baked in Rocket model space. Undo the complete
             // reference wrist pose before applying the live wrist (including legs,
@@ -308,14 +350,6 @@ namespace Doomfist
             }
             jetRoot.localRotation=Quaternion.Inverse(rotation);
             jetRoot.localPosition=jetRoot.localRotation*(-origin);
-            if(charge)
-            {
-                float pitch=Mathf.Asin(Mathf.Clamp(f.Aim.direction.y,-1,1))*Mathf.Rad2Deg;
-                float i=Mathf.Clamp(6+pitch/15,0,12);
-                Sample(Aim[(int)i],frame,1,true);
-                Sample(Aim[Math.Min(12,(int)i+1)],frame,i-(int)i,true);
-            }
-            else Sample("Rocket",frame);
         }
         // Override depth of field only while the selection model is visible.
         // Keep the camera profile and the user's graphics preferences intact.
@@ -347,6 +381,21 @@ namespace Doomfist
 
         void LateUpdate()
         {
+            int selected=f && f.Body ? (int)f.Body.skinIndex : wardrobe ? wardrobe.currentSkinIndex : 0;
+            if(selected<0 || selected>=Wardrobe.Keys.Length) selected=0;
+            if(worn!=selected)
+            {
+                if(selected==1)
+                {
+                    if(coat==null) coat=new Coat(transform,bones,skin.sharedMesh.bindposes[Coat.Waist]);
+                    skin.bones=coat.Rig;
+                    coat.Reset();
+                }
+                else if(worn==1) skin.bones=bones;
+                Assets.Dress(skin,selected);
+                heated=false;
+                worn=selected;
+            }
             if(!f)
             {
                 if(bound) return;
@@ -354,6 +403,7 @@ namespace Doomfist
                 time+=Time.unscaledDeltaTime;
                 if(time<100f/60) Sample("LobbyIntro",time*60);
                 else Sample("LobbyIdle",(time*60-100)%190);
+                if(worn==1) coat.Update(Time.unscaledDeltaTime);
                 return;
             }
             var body=f.Body;
@@ -387,13 +437,15 @@ namespace Doomfist
                 recoveryFade=.12f;
                 action=null;
             }
-            var dir=action==null || action=="Cannon" || action=="Leap"?f.Flat:facing;
+            var dir=action==null || action=="Cannon" || action=="Leap" || action=="Guard"?f.Flat:facing;
+            if(dir.x*dir.x+dir.z*dir.z<.0001f) dir=f.Flat;
             Face(dir,dt);
             transform.position=body.footPosition+f.DisplayOffset;
-            if(action==null || action=="Cannon" || action=="Charge") Move(dt);
+            if(action==null || action=="Cannon" || action=="Charge" || action=="Guard") Move(dt);
             else { lastRun=null; stop=10; airborne=default; }
             switch(action)
             {
+                case "Guard": DrawGuard(); break;
                 case "Cannon":
                     float t=elapsed*rate;
                     if(t<.25f) Sample("Cannon",20+t*60,1,true);
@@ -409,7 +461,10 @@ namespace Doomfist
                     break;
                 case "Dash":
                     // Display continuously between fixed physics samples.
-                    frame=153+36*Mathf.Lerp(dashFrom,dashTo,f.TickAlpha);
+                    dashPhase=Mathf.Lerp(dashFrom,dashTo,f.TickAlpha);
+                    // Extend the fist early so the bow shock clears the shoulder.
+                    float extension=hotPunch?.16f*(1-dashPhase)*(1-Mathf.Exp(-24*dashPhase)):0;
+                    frame=153+36*(dashPhase+extension);
                     RenderCharge(false);
                     break;
                 case "Leap":
@@ -425,7 +480,7 @@ namespace Doomfist
                         pose=alpha<.5f?previousLeap:frame;
                     }
                     else Sample("Thunder",pose);
-                    storm.Draw((int)pose,transform.position,transform.rotation,Rules.WaveRadius,Rules.WaveDegrees,true);
+                    storm.Draw(pose,transform.position,transform.rotation,Rules.WaveRadius,Rules.WaveDegrees,true,hotLeap);
                     break;
                 case "Rise": case "Fall": Sample(action,frame); break;
                 case null: break;
@@ -442,6 +497,13 @@ namespace Doomfist
                     recoveryFrame+=60*dt;
                     Sample(recoveryClip,recoveryFrame,recoveryFade/.12f,true);
                 }
+            }
+            if(hotPunch && (action=="Dash" || action=="Rocket"))
+            {
+                float elevation=-Mathf.Asin(Mathf.Clamp(facing.y,-1,1))*Mathf.Rad2Deg;
+                float tilt=action=="Dash"?1:1-Mathf.SmoothStep(0,1,elapsed/.24f);
+                var center=body.corePosition+f.DisplayOffset;
+                transform.RotateAround(center,transform.right,elevation*tilt);
             }
             if(twist!=0)
                 bones[15].rotation=Quaternion.AngleAxis(twist,Vector3.up)*bones[15].rotation;
@@ -463,14 +525,20 @@ namespace Doomfist
             }
             else if(muzzle && muzzle.gameObject.activeSelf) muzzle.gameObject.SetActive(false);
 
+            if(worn==1) coat.Update(dt);
             power.viewCamera=View;
-            power.SetEmpowered(!f.Hidden && (f.Blue || (action=="Dash" && blue)));
-            power.RenderOverlay();
-            if(action=="Charge" || action=="Dash") jet.Draw(action=="Charge"?12+(int)Mathf.Lerp(chargeFrom,frame,f.TickAlpha):(int)frame,View);
+            bool hot=f.Overcharged;
+            bool chargedDash=action=="Dash" && hotPunch;
+            power.SetEmpowered(!f.Hidden && (hot || chargedDash || f.Blue || (action=="Dash" && blue)));
+            power.RenderOverlay(hot || chargedDash);
+            DrawPower(hot);
+            if(!hotPunch && (action=="Dash" || action=="Charge"))
+                jet.Draw(action=="Charge"?12+(int)Mathf.Lerp(chargeFrom,frame,f.TickAlpha):(int)frame,View);
         }
         void Ragdoll()
         {
             Stop();
+            ResetPower();
             power.enabled=false;
             enabled=false;
             transform.SetParent(null,true);

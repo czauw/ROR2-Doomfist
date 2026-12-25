@@ -104,9 +104,12 @@ namespace Doomfist
             forearm.Restore();
         }
 
-        public void RenderOverlay()
+        bool wasSuper;
+        public void RenderOverlay(bool super)
         {
             if (!active && weight <= 0) return;
+            if (active) wasSuper=super;
+            else super=wasSuper;
             if (!Bind()) return;
             float duration = active ? fadeIn : fadeOut;
             float target = active ? 1 : 0;
@@ -120,8 +123,16 @@ namespace Doomfist
             forearm.Apply(wrist.parent, Sample(0, shake * amount));
             fist.Apply(wrist, Sample(1, shake * amount));
             var camera = viewCamera ? viewCamera : Camera.main;
-            arcs.Draw(fxTime, camera, amount * glow);
-            vents.Draw(fxTime, camera, amount * jets);
+            if(super)
+            {
+                arcs.Hide();
+                vents.Hide();
+            }
+            else
+            {
+                arcs.Draw(fxTime, camera, amount * glow);
+                vents.Draw(fxTime, camera, amount * jets);
+            }
             lightSource.intensity = .85f * amount * glow;
             motionTime = Mathf.Repeat(motionTime + Time.deltaTime * shakeSpeed, 1.6f);
             fxTime = Mathf.Repeat(fxTime + Time.deltaTime, 2);
